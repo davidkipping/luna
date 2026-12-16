@@ -1,0 +1,120 @@
+(* Content-type: application/vnd.wolfram.mathematica *)
+
+(*** Wolfram Notebook File ***)
+(* http://www.wolfram.com/nb *)
+
+(* CreatedBy='Mathematica 9.0' *)
+
+(*CacheID: 234*)
+(* Internal cache information:
+NotebookFileLineBreakTest
+NotebookFileLineBreakTest
+NotebookDataPosition[       157,          7]
+NotebookDataLength[      3947,        112]
+NotebookOptionsPosition[      3325,         92]
+NotebookOutlinePosition[      3774,        110]
+CellTagsIndexPosition[      3731,        107]
+WindowFrame->Normal*)
+
+(* Beginning of Notebook Content *)
+Notebook[{
+
+Cell[CellGroupData[{
+Cell[BoxData[{
+ RowBox[{
+  RowBox[{"tmax", "=", "2.5"}], ";", "\"\<baseline in days\>\"", 
+  ";"}], "\[IndentingNewLine]", 
+ RowBox[{
+  RowBox[{"cadence", "=", 
+   RowBox[{"N", "[", "0.02043361111111111", "]"}]}], ";", 
+  "\"\<Kepler LC cadence\>\"", ";"}], "\[IndentingNewLine]", 
+ RowBox[{
+  RowBox[{"times", "=", 
+   RowBox[{"Table", "[", 
+    RowBox[{"x", ",", 
+     RowBox[{"{", 
+      RowBox[{"x", ",", 
+       RowBox[{"-", "tmax"}], ",", "tmax", ",", 
+       RowBox[{"0.01", "cadence"}]}], "}"}]}], "]"}]}], ";", 
+  "\"\<oversample\>\"", ";"}], "\[IndentingNewLine]", 
+ RowBox[{
+  RowBox[{"data", "=", 
+   RowBox[{"Table", "[", 
+    RowBox[{
+     RowBox[{"{", 
+      RowBox[{
+       RowBox[{"Extract", "[", 
+        RowBox[{"times", ",", "i"}], "]"}], ",", "1.000", ",", "0.001", ",", 
+       "1"}], "}"}], ",", 
+     RowBox[{"{", 
+      RowBox[{"i", ",", "1", ",", 
+       RowBox[{"Length", "[", "times", "]"}]}], "}"}]}], "]"}]}], 
+  ";"}], "\[IndentingNewLine]", 
+ RowBox[{"Export", "[", 
+  RowBox[{
+   RowBox[{"StringJoin", "[", 
+    RowBox[{
+     RowBox[{"NotebookDirectory", "[", "]"}], ",", "\"\<seriesP.jam\>\""}], 
+    "]"}], ",", "data", ",", "\"\<Table\>\""}], 
+  "]"}], "\[IndentingNewLine]", 
+ RowBox[{"Print", "[", 
+  RowBox[{"\"\<Inside plotit.f90, set nplen to be = \>\"", ",", 
+   RowBox[{"Length", "[", "data", "]"}]}], "]"}]}], "Input",
+ CellChangeTimes->{{3.668721124077683*^9, 3.6687211430372477`*^9}, {
+  3.668721176519782*^9, 3.668721259408934*^9}, {3.668721313179565*^9, 
+  3.66872131436516*^9}, {3.668722944989291*^9, 3.6687229453305807`*^9}, {
+  3.668723420457399*^9, 3.668723420889098*^9}, {3.843234688193488*^9, 
+  3.843234704684794*^9}, {3.843290701549597*^9, 3.843290743523032*^9}, {
+  3.863166569687326*^9, 3.863166569978532*^9}},
+ CellLabel->"In[46]:=",ExpressionUUID->"9c12e760-ccbf-46d8-9928-103f49afd490"],
+
+Cell[BoxData["\<\"/Users/dkipping/Storage1/Work/Documents/Transit_Work/CODES/\
+Luna/seriesP.jam\"\>"], "Output",
+ CellChangeTimes->{
+  3.6687211803238153`*^9, 3.668721260686982*^9, 3.668721314838664*^9, 
+   3.6687229458687477`*^9, 3.668723422265258*^9, {3.843234708524008*^9, 
+   3.843234711928837*^9}, {3.8432907451176863`*^9, 3.843290746739246*^9}, 
+   3.863166572296117*^9},
+ CellLabel->"Out[50]=",ExpressionUUID->"7a333ef7-78d1-4396-9faa-4b8383089207"],
+
+Cell[BoxData[
+ InterpretationBox[
+  RowBox[{"\<\"Inside plotit.f90, set nplen to be = \"\>", 
+   "\[InvisibleSpace]", "24470"}],
+  SequenceForm["Inside plotit.f90, set nplen to be = ", 24470],
+  Editable->False]], "Print",
+ CellChangeTimes->{{3.8432907451198187`*^9, 3.843290746740563*^9}, 
+   3.863166572297559*^9},
+ CellLabel->
+  "During evaluation of \
+In[46]:=",ExpressionUUID->"f036f1a0-a4ee-4881-bdb4-635a5260fd72"]
+}, Open  ]]
+},
+Evaluator->"Local",
+WindowSize->{1525, 796},
+WindowMargins->{{548, Automatic}, {Automatic, 194}},
+Magnification:>2. Inherited,
+FrontEndVersion->"12.2 for Mac OS X x86 (64-bit) (December 12, 2020)",
+StyleDefinitions->"Default.nb",
+ExpressionUUID->"26eed1a4-a4b4-4b5d-8c0c-c23d17bbae5a"
+]
+(* End of Notebook Content *)
+
+(* Internal cache information *)
+(*CellTagsOutline
+CellTagsIndex->{}
+*)
+(*CellTagsIndex
+CellTagsIndex->{}
+*)
+(*NotebookFileOutline
+Notebook[{
+Cell[CellGroupData[{
+Cell[579, 22, 1847, 46, 265, "Input",ExpressionUUID->"9c12e760-ccbf-46d8-9928-103f49afd490"],
+Cell[2429, 70, 456, 7, 89, "Output",ExpressionUUID->"7a333ef7-78d1-4396-9faa-4b8383089207"],
+Cell[2888, 79, 421, 10, 47, "Print",ExpressionUUID->"f036f1a0-a4ee-4881-bdb4-635a5260fd72"]
+}, Open  ]]
+}
+]
+*)
+

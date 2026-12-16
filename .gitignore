@@ -1,0 +1,9 @@
+*.o
+*.mod
+3_luna
+PRI_full.jam
+SEC_full.jam
+SEC_fold.jam
+PRI_fold.jam
+luna.log
+.DS_Store
