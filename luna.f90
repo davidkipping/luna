@@ -1,5 +1,5 @@
 ! =====================================================================================
-! LUNA version 1.6
+! LUNA version 1.7
 !
 ! AUTHOR: David Kipping
 !         Columbia University
@@ -33,6 +33,15 @@
 !          * v1.6 solves Kepler's equation for every e > 0 (was e >= 0.9D-4)
 !          * v1.6 converges Kepler's equation to 1D-12 rad in E (was 10 s)
 !          * v1.6 adds a front/back test: a body behind the star occults nothing
+!          * v1.7 clamps the case-14 triangle cosines and chord square roots, fixing
+!            star, planet and moon in line (e.g. bb = 0 with is = 0 or pi), which
+!            fell through every subcase test as NaN and into case 14.7
+!          * v1.7 clamps alpha's acos and sqrt arguments: no NaN at contacts from
+!            rounding, and nested circles give the smaller disc's area
+!          * v1.7 returns NaN fluxes at once for impossible orbits (bb beyond the
+!            orbit's reach, e outside [0,1)); callers should reject them
+!          * v1.7 ldsmall: no sqrt of negatives; S = 1+r and zero area are case I,
+!            S = r is case IX
 !
 ! NOTE ON INCLINATION CONVENTION:
 ! As of v1.5, LUNA assumes the standard physical inclination convention:
@@ -139,6 +148,12 @@ implicit none
  rb_mid = ab*(1.0D0 - eb**2)/(1.0D0 + eb*sinwb)
  rs_mid = as*(1.0D0 - es**2)/(1.0D0 + es*sinws)
  cosib = bb/rb_mid
+ ! Impossible orbits [v1.7]: no flux exists, so return NaN for the caller to reject
+ IF( DABS(cosib) .GT. 1.0D0 .OR. eb .LT. 0.0D0 .OR. eb .GE. 1.0D0 .OR. &
+     es .LT. 0.0D0 .OR. es .GE. 1.0D0 ) THEN
+  ItotL(:) = TRANSFER(-2251799813685248_8, 1.0D0)   ! quiet NaN, 0xFFF8000000000000
+  RETURN
+ END IF
  ib = DACOS(cosib)      ! We use cosine here because ib=90 for bb=0
  sinib = DSIN(ib)
  cosis = DCOS(is); sinis = DSIN(is)
@@ -351,9 +366,11 @@ implicit none
      ! Decision 1: Evaluate condition B.
      ! Condition B requires new materials: x12, y12, cost1, sint1
      x12(i) = ( 1.0D0 - p**2 + S_P(i)**2 )/( 2.0D0*S_P(i) )
-     y12(i) = ( DSQRT(2.0D0*S_P(i)**2*(1.0D0+p**2) &
-              - (1.0D0-p**2)**2 - S_P(i)**4) )/( 2.0D0*S_P(i) )
+     ! [v1.7] clamped: in-line bodies round cost1 past 1 (NaN sint1)
+     y12(i) = ( DSQRT(MAX(0.0D0,2.0D0*S_P(i)**2*(1.0D0+p**2) &
+              - (1.0D0-p**2)**2 - S_P(i)**4)) )/( 2.0D0*S_P(i) )
      cost1(i) = ( S_P(i)**2 + S_S(i)**2 - S_PS(i)**2 ) /( 2.0D0*S_P(i)*S_S(i) )
+     cost1(i) = MAX(-1.0D0,MIN(1.0D0,cost1(i)))
      sint1(i) = DSQRT(1.0D0 - cost1(i)**2)
      ! Perform condition B evaluation
      IF( ( (x12(i)-S_S(i)*cost1(i))**2 & 
@@ -368,15 +385,16 @@ implicit none
      ELSE
       ! Condition B rejected => case 14.1, 14.2 or 14.7
       ! The following material will be needed...
-      y13(i) = -( DSQRT( 2.0D0*S_S(i)**2*(1.0D0+s**2) &
-               - (1.0D0-s**2)**2 - S_S(i)**4 ) )/(2.0D0*S_S(i))
+      y13(i) = -( DSQRT(MAX(0.0D0, 2.0D0*S_S(i)**2*(1.0D0+s**2) &
+               - (1.0D0-s**2)**2 - S_S(i)**4 )) )/(2.0D0*S_S(i))
       temp = (1.0D0 - s**2 + S_S(i)**2)/(2.0D0*S_S(i))
       x13(i) = temp*cost1(i) - y13(i)*sint1(i)
       y13(i) = temp*sint1(i) + y13(i)*cost1(i)
       cost2(i) = -(S_P(i)**2 + S_PS(i)**2 - S_S(i)**2)/(2.0D0*S_P(i)*S_PS(i))
+      cost2(i) = MAX(-1.0D0,MIN(1.0D0,cost2(i)))
       sint2(i) = DSQRT(1.0D0 - cost2(i)**2)
-      y23(i) = ( DSQRT(2.0D0*S_PS(i)**2*(p**2+s**2) - (p**2-s**2)**2 & 
-               - S_PS(i)**4) )/(2.0D0*S_PS(i))
+      y23(i) = ( DSQRT(MAX(0.0D0,2.0D0*S_PS(i)**2*(p**2+s**2) - (p**2-s**2)**2 & 
+               - S_PS(i)**4)) )/(2.0D0*S_PS(i))
       temp = (p*p - s*s + S_PS(i)**2)/(2.0D0*S_PS(i))
       x23(i) = temp*cost2(i) - y23(i)*sint2(i) + S_P(i)
       y23(i) = temp*sint2(i) + y23(i)*cost2(i)
@@ -711,9 +729,10 @@ implicit none
  REAL(8) :: kap0, kap1, kap2
  REAL(8), INTENT(OUT) :: alph
      
- kap0 = DACOS( (S**2 + Rs**2 - Rb**2)/(2.0D0*S*Rs) )
- kap1 = DACOS( (S**2 + Rb**2 - Rs**2)/(2.0D0*S*Rb) )
- kap2 = DSQRT(0.25D0*(4.0D0*S**2*Rb**2 - (Rb**2+S**2-Rs**2)**2))
+ ! [v1.7] clamped: rounding near contact, and nested circles (-> smaller disc)
+ kap0 = DACOS( MAX(-1.0D0,MIN(1.0D0,(S**2 + Rs**2 - Rb**2)/(2.0D0*S*Rs))) )
+ kap1 = DACOS( MAX(-1.0D0,MIN(1.0D0,(S**2 + Rb**2 - Rs**2)/(2.0D0*S*Rb))) )
+ kap2 = DSQRT(MAX(0.0D0,0.25D0*(4.0D0*S**2*Rb**2 - (Rb**2+S**2-Rs**2)**2)))
  
  alph = Rs**2*kap0 + Rb**2*kap1 - kap2
 
@@ -744,10 +763,10 @@ implicit none
  DO i=1,n
  am(i) = (S(i)-r)**2
  bm(i) = (S(i)+r)**2
- amR(i) = DSQRT(DSQRT(1.0D0-am(i)))
- bmR(i) = DSQRT(DSQRT(1.0D0-bm(i)))
+ amR(i) = DSQRT(DSQRT(MAX(0.0D0,1.0D0-am(i))))   ! [v1.7] no sqrt of negatives
+ bmR(i) = DSQRT(DSQRT(MAX(0.0D0,1.0D0-bm(i))))
  ! 4 CASES
-  IF( S(i).GT.(1.0D0+r) ) THEN
+  IF( S(i).GE.(1.0D0+r) .OR. Ar_occ(i).LE.0.0D0 ) THEN   ! [v1.7] was S > 1+r
    ! CASE I
    Ar_ann(i) = 0.0D0
    Fl_ann(i) = 0.0D0
@@ -764,7 +783,7 @@ implicit none
                4.0D0*seventh*c3*bmr(i)**7 - 0.5D0*c4*bmr(i)**8
     ! Intensity...
     I0(i) = 1.0D0 - (Ar_occ(i)/Ar_ann(i))*(Fl_ann(i)/Ftot)
-  ELSE IF( S(i).LT.r ) THEN 
+  ELSE IF( S(i).LE.r ) THEN   ! [v1.7] was S < r
    ! CASE IX
    ! Area of annulus is given by...
    Ar_ann(i) = pi*bm(i)
