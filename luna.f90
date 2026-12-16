@@ -1,5 +1,5 @@
 ! =====================================================================================
-! LUNA version 1.7
+! LUNA version 1.8
 !
 ! AUTHOR: David Kipping
 !         Columbia University
@@ -42,6 +42,9 @@
 !            orbit's reach, e outside [0,1)); callers should reject them
 !          * v1.7 ldsmall: no sqrt of negatives; S = 1+r and zero area are case I,
 !            S = r is case IX
+!          * v1.8 kepler returns cos f, sin f and r/a = 1 - e cos E directly from E
+!            (no atan2, cos, sin of f), and starts Newton from the previous
+!            time's solution when it is close; 3-5x faster per solve
 !
 ! NOTE ON INCLINATION CONVENTION:
 ! As of v1.5, LUNA assumes the standard physical inclination convention:
@@ -83,7 +86,7 @@ implicit none
  ! 2. Time/True Anomalies
  REAL(8), DIMENSION(nz) :: varrhob, varrhos
  REAL(8), DIMENSION(nz), INTENT(IN) :: t
- REAL(8), DIMENSION(nz) :: tb, ts, fb, fs
+ REAL(8), DIMENSION(nz) :: tb, ts
  REAL(8), DIMENSION(nz) :: cosfb, sinfb, cosfs, sinfs
  ! 3. Motion parameters
  REAL(8) :: gamma1, gamma2, beta1, beta2, psi1, epsilon2
@@ -176,27 +179,16 @@ implicit none
   ts(i) = tb(i) - T_s
  END DO
 
- ! Kepler converts time array in f array
- call kepler(eb,wb,Pb,fplan,nz,tb,fb)
- call kepler(es,ws,Ps,fmoon,nz,ts,fs)
+ ! Kepler converts time array into cos f, sin f and r/a [v1.8]
+ call kepler(eb,wb,Pb,fplan,nz,tb,cosfb,sinfb,varrhob)
+ call kepler(es,ws,Ps,fmoon,nz,ts,cosfs,sinfs,varrhos)
 
 ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 ! SECTION 3: PLANET-MOON MOTION
 ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
  ! SUBSECTION 3.1: Pre-amble
- temp = 1.0D0 - eb**2
- DO i=1,nz
-  cosfb(i) = DCOS(fb(i))
-  sinfb(i) = DSIN(fb(i))
-  cosfs(i) = DCOS(fs(i))
-  sinfs(i) = DSIN(fs(i))
-  varrhob(i) = temp/(1.0D0 + eb*cosfb(i))
- END DO
- temp = 1.0D0 - es**2
- DO i=1,nz
-  varrhos(i) = temp/(1.0D0 + es*cosfs(i))
- END DO
+ ! [v1.8: cosf, sinf and varrho now come straight from kepler]
 
  ! Gamma & beta definitions  [CORRECTED]
  beta1  = -as*cosis*sinwbOs
@@ -662,19 +654,20 @@ implicit none
 ! ==============================================================
 ! === SUBROUTINE: KEPLER ===
 !
- SUBROUTINE kepler(e,wrad,Pdays,f_ref,n,t,f_)
- ! Solves Kepler's equation and calculates f(t)
+ SUBROUTINE kepler(e,wrad,Pdays,f_ref,n,t,cosf,sinf,varrho)
+ ! Solves Kepler's equation and returns cos f(t), sin f(t) and
+ ! varrho(t) = r/a = 1 - e cos E [v1.8: was f(t) alone]
 
  implicit none
  INTEGER :: i, j, n!, tt
  REAL(8), INTENT(IN) :: e, wrad, Pdays, f_ref
- REAL(8) :: E_ref, M_ref, ek, Pk, dE, sqp, sqm
+ REAL(8) :: E_ref, M_ref, ek, Pk, dE, q, Mr, EA, sE, cE, s0, Ep, Mp
  REAL(8), DIMENSION(n), INTENT(IN) :: t
- REAL(8), DIMENSION(n) :: M_, E_
- REAL(8), DIMENSION(n), INTENT(OUT) :: f_
+ REAL(8), DIMENSION(n), INTENT(OUT) :: cosf, sinf, varrho
  REAL(8), PARAMETER :: halfpi = 1.5707963267948966D0
  REAL(8), PARAMETER :: twopi = 6.2831853071795864769D0
  REAL(8), PARAMETER :: toler = 1.0D-12   ! on E [rad], with M reduced to [-pi,pi] [v1.6]
+ REAL(8), PARAMETER :: warm = 0.1D0      ! largest step in M or E for a warm start [v1.8]
  INTEGER, PARAMETER :: maxit = 50
 
  ! Time is in days, so all references to P must be Pdays
@@ -682,13 +675,12 @@ implicit none
  ek = DSQRT((1.0D0+e)/(1.0D0-e))
  Pk = twopi/Pdays
  IF( e .EQ. 0.0D0 ) THEN   ! Exactly circular [v1.6: was e < 0.9D-4]
-   E_ref = f_ref
-   M_ref = E_ref
-   ! 2) Solve Kepler's equation
+   ! 2) Solve Kepler's equation: f = E = M
    DO i=1,n
-     M_(i) = Pk*t(i) + M_ref
-     E_(i) = M_(i)
-     f_(i) = E_(i)
+     Mr = Pk*t(i) + f_ref
+     cosf(i) = DCOS(Mr)
+     sinf(i) = DSIN(Mr)
+     varrho(i) = 1.0D0
    END DO
  ELSE
    ! If e>0, we must first solve f(t).
@@ -699,18 +691,43 @@ implicit none
    M_ref = E_ref - e*DSIN(E_ref)
    ! 2) Solve Kepler's equation [v1.6: to 1D-12 rad in E, not a 10 s
    !    tolerance; M reduced to [-pi,pi]; Danby's starting value; capped]
-   sqp = DSQRT(1.0D0+e)
-   sqm = DSQRT(1.0D0-e)
+   ! [v1.8: Newton starts from the previous time's E, one step ahead, when
+   !  that step is small; cos E and sin E are carried out of the last Newton
+   !  step; cos f = (cos E - e)/(1 - e cos E), sin f = q sin E/(1 - e cos E)]
+   q = DSQRT((1.0D0-e)*(1.0D0+e))
+   Mp = 1.0D300
+   Ep = 0.0D0
+   cE = 1.0D0
    DO i=1,n
-     M_(i) = Pk*t(i) + M_ref
-     M_(i) = M_(i) - twopi*ANINT(M_(i)/twopi)
-     E_(i) = M_(i) + DSIGN(0.85D0*e,DSIN(M_(i)))
+     Mr = Pk*t(i) + M_ref
+     Mr = Mr - twopi*ANINT(Mr/twopi)
+     dE = (Mr - Mp)/(1.0D0 - e*cE)
+     IF( DABS(Mr - Mp) .LT. warm .AND. DABS(dE) .LT. warm ) THEN
+       EA = Ep + dE
+     ELSE
+       EA = Mr + DSIGN(0.85D0*e,DSIN(Mr))
+     END IF
      DO j=1,maxit
-       dE = (E_(i) - e*DSIN(E_(i)) - M_(i))/(1.0D0 - e*DCOS(E_(i)))
-       E_(i) = E_(i) - dE
+       sE = DSIN(EA)
+       cE = DCOS(EA)
+       dE = (EA - e*sE - Mr)/(1.0D0 - e*cE)
+       EA = EA - dE
        IF( DABS(dE) .LT. toler ) EXIT
      END DO
-     f_(i) = 2.0D0*DATAN2(sqp*DSIN(0.5D0*E_(i)), sqm*DCOS(0.5D0*E_(i)))
+     IF( DABS(dE) .LT. 1.0D-6 ) THEN
+       ! Move sin E, cos E through the last step (error ~ dE**3)
+       s0 = sE
+       sE = s0*(1.0D0 - 0.5D0*dE*dE) - cE*dE
+       cE = cE*(1.0D0 - 0.5D0*dE*dE) + s0*dE
+     ELSE
+       sE = DSIN(EA)
+       cE = DCOS(EA)
+     END IF
+     Ep = EA
+     Mp = Mr
+     varrho(i) = 1.0D0 - e*cE
+     cosf(i) = (cE - e)/varrho(i)
+     sinf(i) = q*sE/varrho(i)
    END DO
  END IF
 

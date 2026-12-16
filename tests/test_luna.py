@@ -146,7 +146,7 @@ for label, inline in [("random eccentric systems", False), ("in line: bb = 0, is
     check(label, worst < 1e-8, f"max |F - F_ref| = {worst:.1e}")
 
 # ---------------------------------------------------------------------------------------
-print("7. Kepler's equation (v1.6)")
+print("7. Kepler's equation (v1.6, v1.8)")
 q = system(np.random.default_rng(8), ecc=False)
 q.update(Ps=0.6, bb=0.2)
 q['as'] = 3 * q['p']
