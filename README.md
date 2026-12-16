@@ -48,6 +48,10 @@ uniform-source fluxes); see `tests/README.md`. It needs gfortran and python3 wit
 
 ## License
 
-MIT; see `LICENSE`. The MIT license covers the LUNA code only. `mandel.f` contains the
+Copyright (C) 2011-2026 David Kipping. LUNA is free software, released under the GNU General
+Public License, version 3 (GPL-3.0); see `LICENSE`. Earlier releases (up to commit 1047c21)
+were distributed under the MIT license, and copies obtained under those terms keep them.
+
+The GPL covers the LUNA code only. `mandel.f` contains the
 Mandel & Agol (2002) `occultquad` routine, which keeps its original authors' terms; please
 cite Mandel & Agol (2002), ApJ, 580, L171 if you use it.
