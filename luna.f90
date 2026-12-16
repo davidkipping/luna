@@ -1,5 +1,5 @@
 ! =====================================================================================
-! LUNA version 1.5
+! LUNA version 1.6
 !
 ! AUTHOR: David Kipping
 !         Columbia University
@@ -27,6 +27,12 @@
 !          * v1.3 switches esinw/ecosw to e/w; removes Kstar & error call terms
 !          * v1.4 includes some minor speed enhancements
 !          * v1.5 fixes issue with moon inclination and retrograde orbits
+!          * v1.6 fixes the moon's segment in case 14.1b (major, not minor)
+!          * v1.6 replaces condition E (14.2a vs 14.2b) with a geometric test:
+!            is the moon's point farthest from the planet's centre on the star?
+!          * v1.6 solves Kepler's equation for every e > 0 (was e >= 0.9D-4)
+!          * v1.6 converges Kepler's equation to 1D-12 rad in E (was 10 s)
+!          * v1.6 adds a front/back test: a body behind the star occults nothing
 !
 ! NOTE ON INCLINATION CONVENTION:
 ! As of v1.5, LUNA assumes the standard physical inclination convention:
@@ -72,6 +78,7 @@ implicit none
  REAL(8), DIMENSION(nz) :: cosfb, sinfb, cosfs, sinfs
  ! 3. Motion parameters
  REAL(8) :: gamma1, gamma2, beta1, beta2, psi1, epsilon2
+ REAL(8) :: zeta1, zeta2, Zb, Zoff
  REAL(8), DIMENSION(nz) :: gammy, belly
  REAL(8), DIMENSION(nz) :: S_P, S_S, S_PS
  ! 4. Areal parameters
@@ -234,6 +241,24 @@ implicit none
   !!END DO
  END DO
 
+ ! SUBSECTION 3.5: Front/back test [v1.6]
+ ! Line-of-sight coordinates (observer at +Z): a body behind the star
+ ! occults nothing, so its separation is pushed beyond the star's reach.
+ ! Points with both bodies in front are untouched.
+ zeta1 = as*( sinib*cosis*coswbOs + cosib*sinis )  ! moon offset, x sin(fs+ws)
+ zeta2 = as*sinib*sinwbOs                          ! moon offset, x cos(fs+ws)
+ DO i=1,nz
+  Zb = ab*varrhob(i)*sinib*( coswb*sinfb(i) + cosfb(i)*sinwb )
+  Zoff = zeta1*varrhos(i)*( cosws*sinfs(i) + cosfs(i)*sinws ) + &
+         zeta2*varrhos(i)*( cosfs(i)*cosws - sinfs(i)*sinws )
+  IF( Zb - Msp*Zoff .LT. 0.0D0 ) THEN
+   S_P(i) = S_P(i) + 2.0D0 + p
+  END IF
+  IF( Zb + Zoff .LT. 0.0D0 ) THEN
+   S_S(i) = S_S(i) + 2.0D0 + s
+  END IF
+ END DO
+
 ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 ! SECTION 4: AREA OF OCCULTATION
 ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -375,8 +400,14 @@ implicit none
        ! Decision 3: Evaluate condition D
        IF( ((x13(i)-S_P(i))**2 + (y13(i))**2) .LT. p**2 ) THEN
         ! Condition D accepted => case 14.2a or 14.2b
-        ! Decision 4: Evaluate condition E
-        IF( (S_S(i)-s) .LT. (S_P(i)-p) ) THEN
+        ! Decision 4: Evaluate condition E [v1.6]
+        ! The limb crosses the moon only inside the planet, so the moon's
+        ! part outside the planet lies wholly on or wholly off the star.
+        ! Test its point farthest from the planet's centre: the moon's
+        ! centre plus s along the planet-to-moon direction.
+        temp = 1.0D0 + s/S_PS(i)
+        IF( ( S_P(i) + temp*(S_S(i)*cost1(i) - S_P(i)) )**2 + &
+            ( temp*S_S(i)*sint1(i) )**2 .LT. 1.0D0 ) THEN
          ! Condition E accepted => case 14.2a
          subby(i) = 3
         ELSE
@@ -472,10 +503,16 @@ implicit none
    c3(i) = DSQRT( (x13(i)-x23(i))**2 + (y13(i)-y23(i))**2 )
    c1(i) = DSQRT( (x12(i)-x13(i))**2 + (y12(i)-y13(i))**2 )
    c2(i) = DSQRT( (x12(i)-x23(i))**2 + (y12(i)-y23(i))**2 )
+   ! The moon's segment: minor in 14.1a, major in 14.1b [v1.6]
+   IF( subby(i).EQ.1 ) THEN
+    temp = s**2*DASIN(0.5D0*c3(i)/s)
+   ELSE
+    temp = s**2*(pi - DASIN(0.5D0*c3(i)/s))
+   END IF
    A_s(i) = 0.25D0*DSQRT( (c1(i)+c2(i)+c3(i))*(c2(i)+c3(i)-c1(i))*&
            (c1(i)+c3(i)-c2(i))*(c1(i)+c2(i)-c3(i)) ) + &
            DASIN(0.5D0*c1(i)) + p**2*DASIN(0.5D0*c2(i)/p) + &
-           s**2*DASIN(0.5D0*c3(i)/s) - &
+           temp - &
            0.25D0*c1(i)*DSQRT(4.0D0-c1(i)**2) - &
            0.25D0*c2(i)*DSQRT(4.0D0*p**2-c2(i)**2)
    IF( subby(i).EQ.1 ) THEN ! Case 14.1a
@@ -613,19 +650,20 @@ implicit none
  implicit none
  INTEGER :: i, j, n!, tt
  REAL(8), INTENT(IN) :: e, wrad, Pdays, f_ref
- REAL(8) :: E_ref, M_ref, ek, Pk, toler
- INTEGER :: ok
+ REAL(8) :: E_ref, M_ref, ek, Pk, dE, sqp, sqm
  REAL(8), DIMENSION(n), INTENT(IN) :: t
- REAL(8), DIMENSION(n) :: M_, E_, E_p
+ REAL(8), DIMENSION(n) :: M_, E_
  REAL(8), DIMENSION(n), INTENT(OUT) :: f_
  REAL(8), PARAMETER :: halfpi = 1.5707963267948966D0
  REAL(8), PARAMETER :: twopi = 6.2831853071795864769D0
-     
+ REAL(8), PARAMETER :: toler = 1.0D-12   ! on E [rad], with M reduced to [-pi,pi] [v1.6]
+ INTEGER, PARAMETER :: maxit = 50
+
  ! Time is in days, so all references to P must be Pdays
  ! The following values are predefined for speed
  ek = DSQRT((1.0D0+e)/(1.0D0-e))
  Pk = twopi/Pdays
- IF( e .LT. 0.9D-4 ) THEN
+ IF( e .EQ. 0.0D0 ) THEN   ! Exactly circular [v1.6: was e < 0.9D-4]
    E_ref = f_ref
    M_ref = E_ref
    ! 2) Solve Kepler's equation
@@ -641,23 +679,20 @@ implicit none
      E_ref = E_ref + twopi
    END IF
    M_ref = E_ref - e*DSIN(E_ref)
-   ! 2) Solve Kepler's equation
-   toler = 1.1574074074074074D-4*Pk ! Set to 10 second tolerance, divide by 10 for 1 second
+   ! 2) Solve Kepler's equation [v1.6: to 1D-12 rad in E, not a 10 s
+   !    tolerance; M reduced to [-pi,pi]; Danby's starting value; capped]
+   sqp = DSQRT(1.0D0+e)
+   sqm = DSQRT(1.0D0-e)
    DO i=1,n
      M_(i) = Pk*t(i) + M_ref
-   END DO
-   E_(:) = M_(:)
-   DO i=1,n
-     ok = 0
-     DO WHILE ( ok .EQ. 0 )
-       E_p(i) = E_(i) - ((E_(i) - e*DSIN(E_(i)) &
-                - M_(i))/(1.0D0-e*DCOS(E_(i))))
-       IF( DABS(E_p(i)-E_(i)) .LT. toler ) THEN
-         ok = 1
-       END IF
-       E_(i) = E_p(i)
+     M_(i) = M_(i) - twopi*ANINT(M_(i)/twopi)
+     E_(i) = M_(i) + DSIGN(0.85D0*e,DSIN(M_(i)))
+     DO j=1,maxit
+       dE = (E_(i) - e*DSIN(E_(i)) - M_(i))/(1.0D0 - e*DCOS(E_(i)))
+       E_(i) = E_(i) - dE
+       IF( DABS(dE) .LT. toler ) EXIT
      END DO
-     f_(i) = 2.0D0*DATAN(ek*DTAN(E_(i)*0.5D0))
+     f_(i) = 2.0D0*DATAN2(sqp*DSIN(0.5D0*E_(i)), sqm*DCOS(0.5D0*E_(i)))
    END DO
  END IF
 

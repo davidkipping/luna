@@ -10,7 +10,7 @@ if you use this code.
 
 ## Contents
 
-This is LUNA **version 1.5** with its light-curve (forward) simulator. Version 1.4 is in the
+This is LUNA **version 1.6** with its light-curve (forward) simulator. Earlier versions (1.4, 1.5) are in the
 git history.
 
 | File | Purpose |
