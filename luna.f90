@@ -26,7 +26,7 @@
 !          * v1.2 corrects psi1 = bb -> ab*DCOS(ib)
 !          * v1.3 switches esinw/ecosw to e/w; removes Kstar & error call terms
 !          * v1.4 includes some minor speed enhancements
-!		   * Fixes issue with moon inclination and retrograde orbits
+!          * v1.5 fixes issue with moon inclination and retrograde orbits
 !
 ! NOTE ON INCLINATION CONVENTION:
 ! As of v1.5, LUNA assumes the standard physical inclination convention:
