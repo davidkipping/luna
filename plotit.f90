@@ -76,7 +76,7 @@ implicit none
  Rp(8) = 5.0D0 ! orbital period of the satellite around the planet [days]
  Rp(9) = 10.0D0 ! asp_p = semi-major axis of the planet-satellite system in units of the planetary radius (i.e. asp/Rp)
  Rp(10)= 0.0D0 ! phis, orbital phase of the satellite relative to the planet at the instant of the planet-moon barycenter's time of inferior conjunction
- Rp(11)= 0.5D0*pi ! is, orbital inc. of the satellite relative to the planet-moon barycenter's orbital plane around the star (pi/2 = coplanar)
+ Rp(11)= 0.0D0 ! cos(is) code: transit.f90 maps [-1,1) -> is = acos(x) (prograde), [1,3) -> is = acos(x-2)+pi (retrograde); 0 => is = pi/2 = coplanar prograde
  Rp(12)= 0.0D0 ! Os, long. of the asc. node of the satellite relative to the planet-moon barycenter's orbital plane around the star (0 = coplanar)
  Rp(13)= 20.0*MEarth/MJup ! Msp, Ms/Mp mass ratio
  Rp(14)= 4.0*REarth/RJup ! Rsp, Rs/Rp radius ratio
