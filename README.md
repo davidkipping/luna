@@ -38,3 +38,7 @@ prograde orbit with i_s = acos(x), values in [1, 3) a retrograde one with i_s = 
 In v1.4's convention i_s = π/2 is coplanar with the planet's orbit, so an input of 0 is a
 coplanar prograde moon. The moon's node `Os` is measured from the planet's periapsis (only
 `wb + Os` enters the equations).
+
+## License
+
+MIT; see `LICENSE`.
