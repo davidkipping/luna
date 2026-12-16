@@ -34,38 +34,6 @@
 !   is = pi/2   -> polar
 !   is = pi     -> coplanar retrograde
 !
-! For isotropic sampling in external inference codes, it is recommended to sample
-! a latent variable zmu such that
-!   mu = tanh(0.5*zmu) = cos(is)
-! and then pass
-!   is = acos(mu)
-! into LUNA.
-!
-! This preserves an isotropic prior in orbital orientation while avoiding hard
-! sampling boundaries in mu = cos(is).
-!
-! transit.f90:
-! ! Moon inclination from smooth isotropic latent variable
-! zmu = Rin(14)
-! mu  = DTANH(0.5D0*zmu)
-! is  = DACOS(mu)
-!
-! luna.f90:
-!
-! REAL(8) :: u
-! REAL(8), PARAMETER :: eps = 1.0D-12
-!
-! ELSE IF( Rflag(i) .EQ. 6 ) THEN ! Mode 6
-!   ! Smooth isotropic inclination latent variable
-!   u = R(i)
-!   IF (u .LT. eps) u = eps
-!   IF (u .GT. 1.0D0-eps) u = 1.0D0-eps
-!   R(i) = DLOG( u / (1.0D0 - u) )
-! END IF
-!
-! jammi_in.txt:
-! 0.0D0 0.05D0 -999.0D0 999.0D0 9 = zmu
-!
 ! =====================================================================================
 
 MODULE lunamod
