@@ -10,7 +10,8 @@ if you use this code.
 
 ## Contents
 
-This is LUNA **version 1.4** with its light-curve simulator.
+This is LUNA **version 1.5** with its light-curve (forward) simulator. Version 1.4 is in the
+git history.
 
 | File | Purpose |
 |---|---|
@@ -33,11 +34,11 @@ This is LUNA **version 1.4** with its light-curve simulator.
 
 ## Parameter notes
 
-In `transit.f90` the moon's inclination input is a cos(i_s)-like code: values in [-1, 1) give a
-prograde orbit with i_s = acos(x), values in [1, 3) a retrograde one with i_s = acos(x - 2) + π.
-In v1.4's convention i_s = π/2 is coplanar with the planet's orbit, so an input of 0 is a
-coplanar prograde moon. The moon's node `Os` is measured from the planet's periapsis (only
-`wb + Os` enters the equations).
+From v1.5, `is` is the mutual inclination of the moon's orbit to the barycentre's orbit, in
+radians: 0 is coplanar prograde, π/2 polar, π coplanar retrograde (v1.4 used π/2 for coplanar).
+`plotit.f90` passes it straight through `transit.f90` to `luna`. For isotropic sampling in a
+fit, draw cos(is) uniformly on [-1, 1]. The moon's node `Os` is measured from the planet's
+periapsis (only `wb + Os` enters the equations).
 
 ## License
 

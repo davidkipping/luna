@@ -1,5 +1,5 @@
 ! =====================================================================================
-! LUNA version 1.4
+! LUNA version 1.5
 !
 ! AUTHOR: David Kipping
 !         Harvard-Smithsonian Center for Astrophysics
@@ -26,6 +26,45 @@
 !          * v1.2 corrects psi1 = bb -> ab*DCOS(ib)
 !          * v1.3 switches esinw/ecosw to e/w; removes Kstar & error call terms
 !          * v1.4 includes some minor speed enhancements
+!		   * Fixes issue with moon inclination and retrograde orbits
+!
+! NOTE ON INCLINATION CONVENTION:
+! As of v1.5, LUNA assumes the standard physical inclination convention:
+!   is = 0      -> coplanar prograde
+!   is = pi/2   -> polar
+!   is = pi     -> coplanar retrograde
+!
+! For isotropic sampling in external inference codes, it is recommended to sample
+! a latent variable zmu such that
+!   mu = tanh(0.5*zmu) = cos(is)
+! and then pass
+!   is = acos(mu)
+! into LUNA.
+!
+! This preserves an isotropic prior in orbital orientation while avoiding hard
+! sampling boundaries in mu = cos(is).
+!
+! transit.f90:
+! ! Moon inclination from smooth isotropic latent variable
+! zmu = Rin(14)
+! mu  = DTANH(0.5D0*zmu)
+! is  = DACOS(mu)
+!
+! luna.f90:
+!
+! REAL(8) :: u
+! REAL(8), PARAMETER :: eps = 1.0D-12
+!
+! ELSE IF( Rflag(i) .EQ. 6 ) THEN ! Mode 6
+!   ! Smooth isotropic inclination latent variable
+!   u = R(i)
+!   IF (u .LT. eps) u = eps
+!   IF (u .GT. 1.0D0-eps) u = 1.0D0-eps
+!   R(i) = DLOG( u / (1.0D0 - u) )
+! END IF
+!
+! jammi_in.txt:
+! 0.0D0 0.05D0 -999.0D0 999.0D0 9 = zmu
 !
 ! =====================================================================================
 
@@ -78,23 +117,24 @@ implicit none
  REAL(8), DIMENSION(nz), INTENT(OUT) :: ItotL    ! Limb darkened output
  REAL(8), DIMENSION(nz) :: IpN, IsN, ItotN       ! Non-LDed output
  ! 6. Animation
- REAL(8), DIMENSION(nz) :: Xp, Yp, Xs, Ys
+ REAL(8), DIMENSION(nz) :: Xb, Yb, Xp, Yp, Xs, Ys
  ! Constants
  REAL(8), PARAMETER :: pi = 3.14159265358979323846D0
+ REAL(8), PARAMETER :: twopi = 6.283185307179586D0
+ REAL(8), PARAMETER :: halfpi = 1.5707963267948966D0
  REAL(8), PARAMETER :: piI = 0.318309886D0
  REAL(8), PARAMETER :: rad = 0.017453292519943295D0
  REAL(8), PARAMETER :: third = 0.3333333333333333D0
  REAL(8), PARAMETER :: Grv = 6.67428D-11
- INTEGER :: verb
- LOGICAL :: reverse
+ LOGICAL :: verb, reverse
 
 ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 ! SECTION 1: COMMAND & CONTROL
 ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  
 ! Open up luna.log
- verb = 0 ! By default, verb 1 gives a LOT of output
-  IF( verb == 1 ) THEN
+ verb = .FALSE. ! By default, verb 1 gives a LOT of output
+  IF( verb ) THEN
    open(2,FILE='luna.log',FORM='FORMATTED',ACCESS='APPEND')
    write(2,*) ' - - - - - - - - - - - - - - - - - - - - - - - - -'
   END IF
@@ -113,9 +153,9 @@ implicit none
  ! SUBSECTION 2.2: Pre-amble
  
  ! Get fmoon = true anomaly at time of inferior conjunction of moon
- fmoon = 0.5D0*pi - ws
+ fmoon = halfpi - ws
  IF( fmoon .LT. 0.0D0 ) THEN
-  fmoon = fmoon + 2.0D0*pi
+  fmoon = fmoon + twopi
  END IF
 
  ! [Note, in all cases, ab&aw&as are in units of stellar radii]
@@ -168,11 +208,11 @@ implicit none
   varrhos(i) = temp/(1.0D0 + es*cosfs(i))
  END DO
 
- ! Gamma & beta definitions
- beta1  = -as*sinis*sinwbOs
- beta2  = as*coswbOs
- gamma1 = as*( cosib*sinis*coswbOs - sinib*cosis )
- gamma2 = as*cosib*sinwbOs
+ ! Gamma & beta definitions  [CORRECTED]
+ beta1  = -as*cosis*sinwbOs
+ beta2  =  as*coswbOs
+ gamma1 =  as*( cosib*cosis*coswbOs - sinib*sinis )
+ gamma2 =  as*cosib*sinwbOs
  ! epsilon and psi
  epsilon2 = ab
  psi1 = ab*cosib
@@ -533,7 +573,7 @@ implicit none
  ELSE
    DO i=1,nz
     !ItotL(i) = 1.0D0 - ( (1.0D0-IpL(i)) + (1.0D0-IsL(i)) )
-    ItotL(i) = IpL(i) - 1.0D0 + IsL(i) 
+    ItotL(i) = IpL(i) - 1.0D0 + IsL(i)
    END DO
  END IF
 
@@ -560,30 +600,20 @@ implicit none
 !   ! Do animate
 !   open(11,FILE='lightcurve.dat',FORM='FORMATTED',STATUS='UNKNOWN')
 !   DO i=1,nz
-!    ! Planet's motion
-!    Xp(i) = rb(i)*DCOS(fb(i)+wb) + Msp*rs(i)*( -DCOS(wb+Os)*DCOS(fs(i)+ws) + &
-!            DSIN(is)*DSIN(fs(i)+ws)*DSIN(wb+Os) )
-!    Yp(i) = rb(i)*DCOS(ib)*DSIN(fb(i)+wb) - Msp*rs(i)*( &
-!            DCOS(ib)*DCOS(wb+Os)*DCOS(fs(i)+ws) + &
-!            DSIN(fs(i)+ws)*( DCOS(is)*DSIN(ib) + &
-!            DCOS(ib)*DSIN(is)*DCOS(wb+Os) ) )
-!  !! Use these lines if doing two-planet fit
-!  !!Xp(i) = rb(i)*DCOS(fb(i)+wb)
-!  !!Yp(i) = rb(i)*DCOS(ib)*DSIN(fb(i)+wb)
-!    ! Moon's motion
-!    Xs(i) = rb(i)*DCOS(fb(i)+wb) + rs(i)*(-DSIN(is)*DSIN(fs(i)+ws)*DSIN(wb+Os) + &
-!            DCOS(fs(i)+ws)*DCOS(wb+Os) )
-!    Ys(i) = rb(i)*DCOS(ib)*DSIN(fb(i)+wb) + rs(i)*( &
-!            DSIN(fs(i)+ws)*( DCOS(is)*DSIN(ib) + &
-!            DCOS(ib)*DSIN(is)*DCOS(wb+Os) ) + &
-!            DCOS(fs(i)+ws)*DCOS(ib)*DSIN(wb+Os) )
-!  !! Use these lines if doing two-planet fit
-!  !!Xs(i) = rs(i)*( DCOS(fs(i)+ws)*DCOS(Os) + DCOS(is)*DSIN(fs(i)+ws)*DSIN(Os) )
-!  !!Ys(i) = rs(i)*( DCOS(is)*DCOS(Os)*DSIN(fs(i)+ws) - DCOS(fs(i)+ws)*DSIN(Os) )
-!    write(11,*) t(i),ItotL(i),IpL(i),IsL(i),&
-!                ItotN(i),IpN(i),IsN(i),&
-!                S_P(i),S_S(i),S_PS(i),&
-!                Xp(i),Yp(i),Xs(i),Ys(i)
+!     ! Barycentre sky position
+!     Xb(i) = epsilon2*varrhob(i)*( cosfb(i)*coswb - sinfb(i)*sinwb )
+!     Yb(i) = psi1*varrhob(i)*( coswb*sinfb(i) + cosfb(i)*sinwb )
+!     ! Planet sky position
+!     Xp(i) = Xb(i) - Msp*belly(i)
+!     Yp(i) = Yb(i) - Msp*gammy(i)
+!     ! Moon's motion
+!     Xs(i) = Xb(i) + belly(i)
+!     Ys(i) = Yb(i) + gammy(i)
+!     ! write the output
+!     write(11,*) t(i),ItotL(i),IpL(i),IsL(i),&
+!                 ItotN(i),IpN(i),IsN(i),&
+!                 S_P(i),S_S(i),S_PS(i),&
+!                 Xp(i),Yp(i),Xs(i),Ys(i)
 !   END DO
 !   close(11)
 !  ELSE
@@ -600,7 +630,7 @@ implicit none
 ! ! END OF REMOVE COMMENT SECTION FOR ANIMATION
 
  ! Close the log file
- IF( verb == 1 ) THEN
+ IF( verb ) THEN
   close(2)
  END IF
 
@@ -651,7 +681,7 @@ implicit none
    E_(:) = M_(:)
    DO i=1,n
      ok = 0
-     DO WHILE ( ok == 0 )
+     DO WHILE ( ok .EQ. 0 )
        E_p(i) = E_(i) - ((E_(i) - e*DSIN(E_(i)) &
                 - M_(i))/(1.0D0-e*DCOS(E_(i))))
        IF( DABS(E_p(i)-E_(i)) .LT. toler ) THEN

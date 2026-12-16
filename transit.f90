@@ -100,14 +100,8 @@ SUBROUTINE transit(Rin,nz,ressy,show,globalflag,&
    reverse = .FALSE.
  END IF
 
- ! Correct the moon's inclination
- IF( is .LT. 1.0D0 .AND. is .GE. -1.0D0 ) THEN
-   is = DACOS(is)
- ELSE IF( is .LT. 3.0D0 .AND. is .GE. 1.0D0 ) THEN
-   is = DACOS(is - 2.0D0) + pi
- ELSE
-   is = 1984.0D0 ! error flag
- END IF
+ ! LUNA v1.5: is is the mutual inclination in radians, passed straight through
+ ! (0 = coplanar prograde, pi/2 = polar, pi = coplanar retrograde)
 
  ! tauarray
  IF( globalflag .EQ. 0 ) THEN
