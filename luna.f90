@@ -2,8 +2,8 @@
 ! LUNA version 1.5
 !
 ! AUTHOR: David Kipping
-!         Harvard-Smithsonian Center for Astrophysics
-!         Email: dkipping@cfa.harvard.edu
+!         Columbia University
+!         Email: d.kipping@columbia.edu
 !
 ! CITATION: If using this code, please cite Kipping, D., 2011, 
 !           'LUNA: An algorithm for generating dynamic planet-moon transits', 

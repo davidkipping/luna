@@ -4,7 +4,7 @@ MODULE jasminemod
 ! Jasmine Version 2.2
 ! ===================
 ! David Kipping
-! dkipping@ucl.ac.uk
+! d.kipping@columbia.edu
 !
 ! CITATION:
 ! If using this code, please cite:
@@ -1238,7 +1238,7 @@ END SUBROUTINE midcoeffs
 ! ======================================================
 SUBROUTINE quartic(a,b,c,d,e,x1,x2,x3,x4)
 
-! David Kipping, CfA
+! David Kipping, Columbia University
 !
 ! Quartic solves the quartic eqn analytically.
 ! The form is assumed to be
