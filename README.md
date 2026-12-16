@@ -41,4 +41,6 @@ coplanar prograde moon. The moon's node `Os` is measured from the planet's peria
 
 ## License
 
-MIT; see `LICENSE`.
+MIT; see `LICENSE`. The MIT license covers the LUNA code only. `mandel.f` contains the
+Mandel & Agol (2002) `occultquad` routine, which keeps its original authors' terms; please
+cite Mandel & Agol (2002), ApJ, 580, L171 if you use it.
