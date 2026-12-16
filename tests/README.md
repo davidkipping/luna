@@ -18,6 +18,7 @@ What is tested, against references that share no code with LUNA:
 | 8 | Front/back test; invalid orbits return NaN | line-of-sight coordinates |
 | 9 | `ldsmall` at its case boundaries | continuity |
 | 10 | `transit.f90`'s `luna_inreach` | `luna`, bit for bit |
+| 11 | `ldplanet` (planet limb darkening), including within 1e-15 of each contact | numerical integral over the stellar radius |
 
 Files: `reference.py` (area reference and geometry port), `harness.py` (runs the drivers),
 `gen_areas.py` (wraps section 4 of `luna.f90`, verbatim, so the area code can be called at

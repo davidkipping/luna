@@ -75,3 +75,29 @@ def separations(t, q):
     m = q['Msp']
     return (np.hypot(XB - m * dX, YB - m * dY), np.hypot(XB + dX, YB + dY), (1 + m) * np.hypot(dX, dY),
             ZB - m * dZ, ZB + dZ)
+
+
+_GLX, _GLW = np.polynomial.legendre.leggauss(160)
+def quad_flux(z, p, u1, u2):
+    """Quadratic-law flux by Gauss-Legendre in the stellar radius r (no series, no elliptic
+    integrals). Integrates the light of each circle of radius r inside the occulting disc
+    (blocked) and outside it (free), and uses the smaller, so neither a tiny occultor nor a
+    nearly covered star loses accuracy. Each segment between the breakpoints |z-p|, z+p and
+    1 is mapped by r = a + (b-a)(1-cos t)/2, which smooths the square-root behaviour at
+    both ends."""
+    if z >= 1 + p: return 1.0
+    pts = sorted({0.0, 1.0, *[x for x in (abs(z - p), z + p) if 0 < x < 1]})
+    blocked = free = 0.0
+    for a, b in zip(pts[:-1], pts[1:]):
+        t = 0.5*np.pi*(_GLX + 1); r = a + (b - a)*(1 - np.cos(t))/2
+        jac = (b - a)/2*np.sin(t)*0.5*np.pi
+        mu = np.sqrt(np.maximum(1 - r*r, 0)); I = 1 - u1*(1 - mu) - u2*(1 - mu)**2
+        if z == 0:
+            inside = np.where(r < p, 2*np.pi*r, 0.0); outside = 2*np.pi*r - inside
+        else:
+            c = np.clip((r*r + z*z - p*p)/(2*r*z), -1, 1)
+            inside = 2*r*np.arccos(c); outside = 2*r*np.arccos(-c)
+        blocked += np.sum(_GLW*I*inside*jac)
+        free += np.sum(_GLW*I*outside*jac)
+    total = 2*np.pi*(0.5 - u1/6 - u2/12)
+    return 1 - blocked/total if abs(blocked) < abs(free) else free/total

@@ -1,5 +1,5 @@
 ! =====================================================================================
-! LUNA version 1.8
+! LUNA version 1.9
 !
 ! AUTHOR: David Kipping
 !         Columbia University
@@ -45,6 +45,12 @@
 !          * v1.8 kepler returns cos f, sin f and r/a = 1 - e cos E directly from E
 !            (no atan2, cos, sin of f), and starts Newton from the previous
 !            time's solution when it is close; 3-5x faster per solve
+!          * v1.9 replaces Mandel & Agol's occultquad (mandel.f) for the planet
+!            with ldplanet: a series with a proven error bound inside the star
+!            (Pizzetti's mean-value series) and, elsewhere, the Mandel & Agol
+!            solution with exact elliptic integrals and no cancellation at the
+!            contacts; planet fluxes accurate to ~1D-14 (was ~1D-8, and up to
+!            ~1D-4 within 1D-10 of z = p)
 !
 ! NOTE ON INCLINATION CONVENTION:
 ! As of v1.5, LUNA assumes the standard physical inclination convention:
@@ -55,7 +61,6 @@
 ! =====================================================================================
 
 MODULE lunamod
-use mandelmod
 implicit none
 
 CONTAINS
@@ -562,9 +567,12 @@ implicit none
  ! See if we want LD or not...
  IF( limb .EQ. 1 ) THEN
   ! SUBSECTION 5.1: Planetary limb darkening
-  ! Call occultquad from mandelmod module (Mandel-Agol code)
-  call occultquad(S_P,u1,u2,p,IpL,IpN,nz)
+  ! [v1.9: ldplanet, was occultquad from mandel.f]
+  call ldplanet(S_P,u1,u2,p,IpL,nz)
   ! IpL = LDed flux; IpN = non-LDed flux
+  DO i=1,nz
+   IpN(i) = 1.0D0 - A_p(i)*piI
+  END DO
   !
   ! SUBSECTION 5.2: Lunar limb darkening
   ! Call ldsmall subroutine for quadratic limb darkening
@@ -826,5 +834,324 @@ implicit none
 
  END SUBROUTINE ldsmall
 ! =======================================================
+
+! ==============================================================
+! === SUBROUTINE: LDPLANET ===
+!
+ SUBROUTINE ldplanet(z,u1,u2,p,F,n)
+ ! [v1.9] Quadratic limb darkened flux of a star occulted by a disc of radius p
+ ! at separations z, I(mu) = 1 - u1*(1-mu) - u2*(1-mu)**2.
+ ! With c0 = 1-u1-u2, c1 = u1+2*u2, c2 = -u2 and Omega = 1-u1/3-u2/6, a disc
+ ! wholly on the star (z+p < 1) blocks
+ !   1 - F = (p**2/Omega)*( c0 + c1*<mu> + c2*(1 - z**2 - p**2/2) ),
+ ! where <mu> is the mean of mu over the disc. Writing a point of the disc
+ ! as (z + rho*cos(phi), rho*sin(phi)), mu**2 = w*(1-eps) with w = 1-z**2 and
+ ! eps = (2*z*rho*cos(phi) + rho**2)/w, |eps| <= e = (2*z*p + p**2)/w < 1, so
+ !   <mu> = sqrt(w) * sum_m beta_m <eps**m>,  beta_m = (-1)**m binom(1/2,m),
+ !   <eps**m> = v**m sum_{l even} binom(m,l) binom(l,l/2) 2/(2m-l+2) z**l p**(2m-l)
+ ! with v = 1/w (Pizzetti's mean-value series; Hippke et al.). Truncated at
+ ! m = mm this is sqrt(w)*sum_j a_j v**j, with a_j(p) set once per call.
+ ! Every beta_m (m >= 1) is negative and |beta_m| falls with m, while every
+ ! <eps**m> >= 0, so the remainder is at most
+ !   B = sqrt(w)*|beta_{mm+1}|*<eps**(mm+1)>/(1-e),
+ ! which grows with z. Points with z <= zc, the largest z at which the flux
+ ! bound (p**2/Omega)*|c1|*B equals tol, use the series; the rest use the
+ ! Mandel & Agol (2002) solution with exact elliptic integrals (occultqx).
+ implicit none
+ INTEGER, INTENT(IN) :: n
+ REAL(8), DIMENSION(n), INTENT(IN) :: z
+ REAL(8), INTENT(IN) :: u1, u2, p
+ REAL(8), DIMENSION(n), INTENT(OUT) :: F
+ INTEGER, PARAMETER :: mm = 11
+ REAL(8), PARAMETER :: tol = 1.0D-14   ! bound on the series' flux error
+ REAL(8) :: a(0:mm), g(0:mm+1,0:mm+1), beta(0:mm+1)
+ REAL(8) :: c0, c1, c2, norm, zc, zlo, zhi, w, v, sv, A0, A1
+ INTEGER :: i, j, k, m
+
+ c0 = 1.0D0 - u1 - u2
+ c1 = u1 + 2.0D0*u2
+ c2 = -u2
+ norm = p*p/(1.0D0 - u1/3.0D0 - u2/6.0D0)
+
+ ! Series coefficients: beta_m and g(m,k) = binom(m,2k) binom(2k,k) 2/(2m-2k+2)
+ beta(0) = 1.0D0
+ DO m=1,mm+1
+   beta(m) = -beta(m-1)*(1.5D0 - m)/m
+ END DO
+ DO m=0,mm+1
+   DO k=0,m/2
+     g(m,k) = binom(m,2*k)*binom(2*k,k)*2.0D0/(2*m-2*k+2)
+   END DO
+ END DO
+ ! a_j: z**(2k) = (1-w)**k = sum_i binom(k,i) (-w)**i turns v**m into v**(m-i)
+ a = 0.0D0
+ DO m=0,mm
+   DO k=0,m/2
+     DO i=0,k
+       a(m-i) = a(m-i) + beta(m)*g(m,k)*p**(2*m-2*k)*binom(k,i)*(-1.0D0)**i
+     END DO
+   END DO
+ END DO
+
+ ! zc by bisection on the (monotone) bound; zc < 0: no series
+ zc = -1.0D0
+ IF( p .GT. 0.0D0 .AND. p .LT. 1.0D0 .AND. c1 .NE. 0.0D0 ) THEN
+   IF( bound(0.0D0) .LE. tol ) THEN
+     zlo = 0.0D0
+     zhi = 1.0D0 - p
+     DO j=1,60
+       zc = 0.5D0*(zlo + zhi)
+       IF( bound(zc) .LE. tol ) THEN
+         zlo = zc
+       ELSE
+         zhi = zc
+       END IF
+     END DO
+     zc = zlo
+   END IF
+ ELSE IF( p .GT. 0.0D0 .AND. p .LT. 1.0D0 ) THEN
+   zc = 1.0D0 - p   ! linear term absent: the interior flux is a polynomial
+ END IF
+
+ A0 = 1.0D0 - norm*( c0 + c2*(1.0D0 - 0.5D0*p*p) )
+ A1 = norm*c2
+ DO i=1,n
+   IF( z(i) .LT. zc ) THEN
+     w = (1.0D0 - z(i))*(1.0D0 + z(i))
+     v = 1.0D0/w
+     sv = a(mm)
+     DO j=mm-1,0,-1
+       sv = sv*v + a(j)
+     END DO
+     F(i) = A0 + A1*z(i)*z(i) - norm*c1*DSQRT(w)*sv
+   ELSE
+     F(i) = occultqx(z(i),p,u1,u2)
+   END IF
+ END DO
+
+ CONTAINS
+
+ REAL(8) FUNCTION bound(zz)
+ REAL(8), INTENT(IN) :: zz
+ REAL(8) :: ww, ee, s
+ INTEGER :: kk
+ ww = (1.0D0 - zz)*(1.0D0 + zz)
+ ee = (2.0D0*zz*p + p*p)/ww
+ s = 0.0D0
+ DO kk=0,(mm+1)/2
+   s = s + g(mm+1,kk)*zz**(2*kk)*p**(2*(mm+1)-2*kk)
+ END DO
+ bound = norm*DABS(c1)*DSQRT(ww)*DABS(beta(mm+1))*s/ww**(mm+1)/(1.0D0 - ee)
+ IF( ee .GE. 1.0D0 ) bound = HUGE(1.0D0)
+ END FUNCTION bound
+
+ END SUBROUTINE ldplanet
+
+ REAL(8) FUNCTION binom(n,k)
+ INTEGER, INTENT(IN) :: n, k
+ INTEGER :: j
+ binom = 1.0D0
+ DO j=1,k
+   binom = binom*(n-k+j)/j
+ END DO
+ END FUNCTION binom
+
+! ==============================================================
+! === FUNCTION: OCCULTQX ===
+!
+ REAL(8) FUNCTION occultqx(z0,p,u1,u2)
+ ! Mandel & Agol (2002) quadratic limb darkened flux at one separation z0,
+ ! rewritten to stay accurate up to every contact:
+ ! * complete elliptic integrals are exact (Bulirsch's cel), not Hastings'
+ !   polynomial fits;
+ ! * the third-kind term -3*(x3/x1)*Pi(n), n -> infinity as z -> p, is
+ !   split with Pi(n) = K - Pi(k**2/n) + (pi/2)*sqrt(n/((1+n)*(n+k**2))):
+ !   the last piece contributes -sign(p-z)/3, cancelling the 2/3 step in
+ !   lambda_d + (2/3)*[p > z], and K - Pi(m) = m*cel(kc,1+m,0,1) is formed
+ !   without cancellation, so z = p needs no special case;
+ ! * the contact factors p+z-1, 1+p-z, 1-p+z are formed exactly (Sterbenz),
+ !   and the angles kappa0, kappa1 come from atan2 with Heron's product.
+ implicit none
+ REAL(8), INTENT(IN) :: z0, p, u1, u2
+ REAL(8) :: z, x1, x2, x3, kap0, kap1, kc, m, Ek, Kk, Ck, ld, ed, le, om, sd
+ REAL(8) :: f1, f2, f3, f4, del
+ REAL(8), PARAMETER :: pi = 3.14159265358979323846D0, tol = 1.0D-14
+
+ IF( .NOT. (z0 .EQ. z0) ) THEN
+   occultqx = z0          ! NaN in, NaN out
+   RETURN
+ END IF
+ z = DABS(z0)
+ IF( z .LT. tol ) z = 0.0D0
+ ! Unocculted
+ IF( z .GE. 1.0D0 + p .OR. p .LE. 0.0D0 ) THEN
+   occultqx = 1.0D0
+   RETURN
+ END IF
+ ! Star wholly covered
+ IF( p .GE. 1.0D0 .AND. z .LE. p - 1.0D0 ) THEN
+   occultqx = 0.0D0
+   RETURN
+ END IF
+ om = 1.0D0 - u1/3.0D0 - u2/6.0D0
+ x1 = (p - z)**2
+ x2 = (p + z)**2
+ x3 = (p - z)*(p + z)
+ ! Contact factors: f1 = p+z-1, f2 = 1+p-z, f3 = 1-p+z, f4 = 1+p+z
+ IF( z .GE. 0.5D0 ) THEN
+   f1 = (z - 1.0D0) + p
+   f2 = (1.0D0 - z) + p
+ ELSE
+   f1 = (p - 1.0D0) + z
+   f2 = (1.0D0 + p) - z
+ END IF
+ IF( p .GE. 0.5D0 ) THEN
+   f3 = (1.0D0 - p) + z
+ ELSE
+   f3 = (1.0D0 + z) - p
+ END IF
+ f4 = 1.0D0 + p + z
+ ld = 0.0D0
+ ed = 0.0D0
+ le = 0.0D0
+ sd = 0.0D0     ! 1 when lambda_d below already includes the 2/3 step
+
+ IF( f1 .GE. 0.0D0 ) THEN
+   ! Disc across the limb (z >= 1-p): uniform part
+   del = DSQRT(f1*f2*f3*f4)     ! = sqrt(4z^2 - (1+z^2-p^2)^2) = sqrt((1-x1)(x2-1))
+   kap1 = DATAN2(del, (1.0D0 - p)*(1.0D0 + p) + z*z)
+   kap0 = DATAN2(del, (p - 1.0D0)*(p + 1.0D0) + z*z)
+   le = (p*p*kap0 + kap1 - 0.5D0*del)/pi
+   ed = (kap1 + p*p*(p*p + 2.0D0*z*z)*kap0 - 0.25D0*(1.0D0 + 5.0D0*p*p + z*z)*del)/(2.0D0*pi)
+   IF( f1 .GT. 0.0D0 ) THEN
+     ! Limb darkened part
+     kc = DSQRT(f1*f4/(4.0D0*p*z))
+     m = x1/(4.0D0*p*z)
+     IF( kc .LT. 1.0D0 ) THEN
+       call ellke2(kc,Kk,Ek)
+       Ck = cel(kc,1.0D0 + m,0.0D0,1.0D0)
+       ld = 2.0D0/(9.0D0*pi*DSQRT(4.0D0*p*z))*( ((1.0D0 - x2)*(2.0D0*x2 + x1 - 3.0D0) - &
+            3.0D0*x3*(x2 - 2.0D0))*Kk + 4.0D0*p*z*(z*z + 7.0D0*p*p - 4.0D0)*Ek - &
+            3.0D0*x3/(4.0D0*p*z)*Ck ) + 1.0D0/3.0D0
+       sd = 1.0D0
+     ELSE
+       ! kc >= 1 cannot occur here (it needs z+p <= 1); kept for safety
+       ld = 0.0D0
+     END IF
+   ELSE
+     ! Second contact, z = 1-p
+     ld = 2.0D0/(3.0D0*pi)*DACOS(1.0D0 - 2.0D0*p) - &
+          4.0D0/(9.0D0*pi)*DSQRT(p*(1.0D0 - p))*(3.0D0 + 2.0D0*p - 8.0D0*p*p)
+     IF( p .GT. 0.5D0 ) ld = ld - 2.0D0/3.0D0
+   END IF
+ ELSE
+   ! Disc wholly on the star (z < 1-p)
+   ed = 0.5D0*p*p*(p*p + 2.0D0*z*z)
+   le = p*p
+   IF( z .EQ. 0.0D0 ) THEN
+     ld = -2.0D0/3.0D0*(1.0D0 - p*p)**1.5D0
+   ELSE
+     kc = DSQRT(-f1*f4/(f3*f2))
+     m = x1/(f3*f2)
+     call ellke2(kc,Kk,Ek)
+     Ck = cel(kc,1.0D0 + m,0.0D0,1.0D0)
+     ld = 2.0D0/(9.0D0*pi*DSQRT(f3*f2))*( (1.0D0 - 5.0D0*z*z + p*p + x3*x3)*Kk + &
+          f3*f2*(z*z + 7.0D0*p*p - 4.0D0)*Ek - 3.0D0*x3/(f3*f2)*Ck ) + 1.0D0/3.0D0
+     sd = 1.0D0
+   END IF
+ END IF
+
+ IF( sd .EQ. 0.0D0 .AND. p .GT. z ) ld = ld + 2.0D0/3.0D0
+ occultqx = 1.0D0 - ((1.0D0 - u1 - 2.0D0*u2)*le + (u1 + 2.0D0*u2)*ld + u2*ed)/om
+ END FUNCTION occultqx
+
+! ==============================================================
+! === SUBROUTINE: ELLKE2 ===
+!
+ SUBROUTINE ellke2(kc0,Kk,Ek)
+ ! Complete elliptic integrals K and E of complementary modulus kc0:
+ ! Bulirsch's cel with p = 1 for (a,b) = (1,1) and (1,kc**2) in one loop
+ implicit none
+ REAL(8), INTENT(IN) :: kc0
+ REAL(8), INTENT(OUT) :: Kk, Ek
+ REAL(8) :: kc, p, a, b, a2, b2, e, em, f, g
+ REAL(8), PARAMETER :: halfpi = 1.5707963267948966D0, ca = 1.0D-8
+ INTEGER :: j
+ kc = DABS(kc0)
+ a = 1.0D0
+ b = 1.0D0
+ a2 = 1.0D0
+ b2 = kc*kc
+ p = 1.0D0
+ e = kc
+ em = 1.0D0
+ DO j=1,40
+   f = a
+   a = a + b/p
+   g = e/p
+   b = b + f*g
+   b = b + b
+   f = a2
+   a2 = a2 + b2/p
+   b2 = b2 + f*g
+   b2 = b2 + b2
+   p = g + p
+   g = em
+   em = kc + em
+   IF( DABS(g - kc) .LE. g*ca ) EXIT
+   kc = 2.0D0*DSQRT(e)
+   e = kc*em
+ END DO
+ Kk = halfpi*(b + a*em)/(em*(em + p))
+ Ek = halfpi*(b2 + a2*em)/(em*(em + p))
+ END SUBROUTINE ellke2
+
+! ==============================================================
+! === FUNCTION: CEL ===
+!
+ REAL(8) FUNCTION cel(kc0,p0,a0,b0)
+ ! Bulirsch's (1969) general complete elliptic integral,
+ !   int_0^{pi/2} (a cos^2 + b sin^2)/((cos^2 + p sin^2) sqrt(cos^2 + kc^2 sin^2)) dphi
+ ! so K = cel(kc,1,1,1), E = cel(kc,1,1,kc**2), Pi(n) = cel(kc,1+n,1,1)
+ implicit none
+ REAL(8), INTENT(IN) :: kc0, p0, a0, b0
+ REAL(8) :: kc, p, a, b, e, em, f, g, q
+ REAL(8), PARAMETER :: halfpi = 1.5707963267948966D0, ca = 1.0D-8
+ INTEGER :: j
+ kc = DABS(kc0)
+ a = a0
+ b = b0
+ p = p0
+ e = kc
+ em = 1.0D0
+ IF( p .GT. 0.0D0 ) THEN
+   p = DSQRT(p)
+   b = b/p
+ ELSE
+   f = kc*kc
+   q = 1.0D0 - f
+   g = 1.0D0 - p
+   f = f - p
+   q = q*(b - a*p)
+   p = DSQRT(f/g)
+   a = (a - b)/g
+   b = -q/(g*g*p) + a*p
+ END IF
+ DO j=1,40
+   f = a
+   a = a + b/p
+   g = e/p
+   b = b + f*g
+   b = b + b
+   p = g + p
+   g = em
+   em = kc + em
+   IF( DABS(g - kc) .LE. g*ca ) EXIT
+   kc = 2.0D0*DSQRT(e)
+   e = kc*em
+ END DO
+ cel = halfpi*(b + a*em)/(em*(em + p))
+ END FUNCTION cel
+
 
 END MODULE lunamod

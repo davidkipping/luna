@@ -10,13 +10,12 @@ if you use this code.
 
 ## Contents
 
-This is LUNA **version 1.8** with its light-curve (forward) simulator. Earlier versions (1.4 to 1.7) are in the
+This is LUNA **version 1.9** with its light-curve (forward) simulator. Earlier versions (1.4 to 1.8) are in the
 git history.
 
 | File | Purpose |
 |---|---|
-| `luna.f90` | LUNA itself (module `lunamod`): orbits, the 27-case area tree, small-moon limb darkening |
-| `mandel.f` | Mandel & Agol (2002) quadratic limb-darkening routine for the planet |
+| `luna.f90` | LUNA itself (module `lunamod`): orbits, the 27-case area tree, limb darkening of the planet (`ldplanet`) and of the small moon (`ldsmall`) |
 | `jasmine.f90` | Transit durations and the true anomaly at transit minimum |
 | `transit.f90` | Converts fitted parameters to LUNA inputs, handles exposure-time resampling |
 | `plotit.f90` | Example driver: sets a planet + moon system and writes `PRI_full.jam` |
@@ -52,6 +51,9 @@ Copyright (C) 2011-2026 David Kipping. LUNA is free software, released under the
 Public License, version 3 (GPL-3.0); see `LICENSE`. Earlier releases (up to commit 1047c21)
 were distributed under the MIT license, and copies obtained under those terms keep them.
 
-The GPL covers the LUNA code only. `mandel.f` contains the
-Mandel & Agol (2002) `occultquad` routine, which keeps its original authors' terms; please
-cite Mandel & Agol (2002), ApJ, 580, L171 if you use it.
+Up to version 1.8 the planet's limb darkening came from Mandel & Agol's `occultquad`
+(`mandel.f`, under its authors' terms; still in the git history). From version 1.9 it is
+LUNA's own `ldplanet`, written from the published mathematics: in the star's interior, the
+mean-value series with a proven error bound of Hippke et al. (pizzetti), after Pizzetti
+(1909); elsewhere, the Mandel & Agol (2002) solution with exact elliptic integrals. Please
+also cite Mandel & Agol (2002), ApJ, 580, L171.

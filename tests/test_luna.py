@@ -2,8 +2,8 @@
 Run through run_tests.sh, which builds the drivers first. --full runs larger sweeps."""
 import sys, time
 import numpy as np
-from reference import ref_area, alpha, separations
-from harness import areas, light_curves, ldsmall
+from reference import ref_area, alpha, separations, quad_flux
+from harness import areas, light_curves, ldsmall, ldplanet
 
 PI = np.pi
 FULL = '--full' in sys.argv
@@ -201,6 +201,26 @@ for k in range(120 if FULL else 40):
     nd += (~((F == G) | (np.isnan(F) & np.isnan(G)))).sum()
     tot += t.size
 check("random systems", nd == 0, f"{nd} differing points of {tot}")
+
+# ---------------------------------------------------------------------------------------
+print("11. Planet limb darkening, ldplanet (v1.9)")
+rng = np.random.default_rng(11)
+worst = (0.0, None)
+for k in range(400 if FULL else 120):
+    p = float(rng.choice([rng.uniform(0.002, 0.05), rng.uniform(0.05, 0.3), rng.uniform(0.3, 1.0),
+                          rng.uniform(1.0, 1.6)]))
+    u1, u2 = rng.uniform(-0.2, 1.2), rng.uniform(-0.5, 0.8)
+    z = list(rng.uniform(0, 1 + p, 8))
+    for c in (p, abs(1 - p), 1 + p):          # every contact, from 1e-3 to 1e-15 away
+        z += list(c + rng.choice([-1, 1], 4) * 10.0 ** -rng.uniform(3, 15, 4))
+    z = np.array([x for x in z if 0 <= x < 1 + p])
+    e = np.abs(ldplanet(z, p, u1, u2) - np.array([quad_flux(x, p, u1, u2) for x in z]))
+    if e.max() > worst[0]:
+        worst = (e.max(), (p, z[e.argmax()]))
+check("against a numerical integral, incl. within 1e-15 of contacts", worst[0] < 3e-13,
+      f"max error {worst[0]:.1e} (p = {worst[1][0]:.3g}, z = {worst[1][1]:.15g})")
+F = ldplanet([np.nan, 0.0, 2.0], 0.1, 0.4, 0.25)
+check("NaN in gives NaN; z beyond 1 + p gives 1", np.isnan(F[0]) and F[2] == 1.0, f"{F}")
 
 # ---------------------------------------------------------------------------------------
 print()

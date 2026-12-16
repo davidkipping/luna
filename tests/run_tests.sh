@@ -7,9 +7,10 @@ FC=${FC:-gfortran}
 mkdir -p build
 python3 gen_areas.py ../luna.f90 build/areas_gen.f90
 cd build
-$FC -O3 -c ../../jasmine.f90 ../../mandel.f ../../luna.f90 ../../transit.f90 areas_gen.f90
-$FC -O3 -o drv_area ../drv_area.f90 mandel.o luna.o areas_gen.o
-$FC -O3 -o drv_lc ../drv_lc.f90 jasmine.o mandel.o luna.o transit.o
-$FC -O3 -o drv_ld ../drv_ld.f90 mandel.o luna.o
+$FC -O3 -c ../../jasmine.f90 ../../luna.f90 ../../transit.f90 areas_gen.f90
+$FC -O3 -o drv_area ../drv_area.f90 luna.o areas_gen.o
+$FC -O3 -o drv_lc ../drv_lc.f90 jasmine.o luna.o transit.o
+$FC -O3 -o drv_ld ../drv_ld.f90 luna.o
+$FC -O3 -o drv_planet ../drv_planet.f90 luna.o
 cd ..
 python3 test_luna.py "$@"

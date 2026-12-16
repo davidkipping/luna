@@ -46,3 +46,14 @@ def ldsmall(S, A, r, c):
         A.tofile(f)
     subprocess.run(['./drv_ld'], cwd=BUILD, check=True, timeout=TIMEOUT)
     return np.fromfile(os.path.join(BUILD, 'ld_out.bin'))
+
+
+def ldplanet(z, p, u1, u2):
+    """ldplanet's quadratic-law flux at separations z for a disc of radius p."""
+    z = np.atleast_1d(np.asarray(z, float))
+    with open(os.path.join(BUILD, 'pl_in.bin'), 'wb') as f:
+        np.array([z.size], np.int32).tofile(f)
+        np.array([p, u1, u2]).tofile(f)
+        z.tofile(f)
+    subprocess.run(['./drv_planet'], cwd=BUILD, check=True, timeout=TIMEOUT)
+    return np.fromfile(os.path.join(BUILD, 'pl_out.bin'))
