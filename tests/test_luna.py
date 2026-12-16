@@ -187,9 +187,10 @@ check("continuous at S = r", abs(I[0] - I[1]) < 1e-9, f"{I[0]:.12f} vs {I[1]:.12
 check("S = 1 + r gives 1", I[2] == 1.0 and np.isfinite(I).all(), f"{I[2]}")
 
 # ---------------------------------------------------------------------------------------
-print("10. transit.f90's luna_inreach is luna, bit for bit")
+print("10. transit.f90's luna_inreach is luna (to an ulp or two: v1.8's warm-started Kepler)")
 rng = np.random.default_rng(10)
 nd = tot = 0
+dmax = 0.0
 for k in range(120 if FULL else 40):
     q = system(rng, ecc=bool(k % 2))
     q.update(bb=rng.choice([0.0, rng.uniform(0, 1.05)]), Msp=rng.choice([0.0, rng.uniform(0, 3)]))
@@ -198,9 +199,13 @@ for k in range(120 if FULL else 40):
         q['bb'] = 0.3
     t = np.sort(rng.uniform(-3 * q['Pb'], 3 * q['Pb'], 20000))
     F, G = light_curves(t, q, limb=int(rng.integers(0, 2)), reverse=int(rng.integers(0, 2)))
-    nd += (~((F == G) | (np.isnan(F) & np.isnan(G)))).sum()
+    same = (F == G) | (np.isnan(F) & np.isnan(G))
+    nd += (~same).sum()
     tot += t.size
-check("random systems", nd == 0, f"{nd} differing points of {tot}")
+    if (~same).any():
+        dmax = max(dmax, np.abs(F - G)[~same].max())     # NaN here (one side only) fails below
+check("random systems", nd < 1e-4 * tot and dmax <= 2e-15,
+      f"{nd} of {tot} points differ, by at most {dmax:.1e}")
 
 # ---------------------------------------------------------------------------------------
 print("11. Planet limb darkening, ldplanet (v1.9)")

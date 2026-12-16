@@ -480,7 +480,9 @@ SUBROUTINE luna_inreach(t,Pb,T_b,p,ab,eb,wb,bb,Ps,phi_s,s,as,es,ws,is,Os,Msp,&
 ! A drop-in replacement for luna, with the same arguments and, point for
 ! point, the same output: luna is called only on the time stamps from which
 ! the planet or the moon may reach the star (inreach), and every other
-! point is set to exactly 1, the value luna itself returns there.
+! point is set to exactly 1, the value luna itself returns there. (From
+! v1.8, luna's Kepler solve starts from the previous time stamp's solution,
+! so a few kept points can differ from a full luna call by an ulp or two.)
 
  implicit none
  INTEGER, INTENT(IN) :: nz, show, animate, limb

@@ -17,7 +17,7 @@ What is tested, against references that share no code with LUNA:
 | 7 | Kepler's equation: continuous in e, exact at e = 0 | flux differences |
 | 8 | Front/back test; invalid orbits return NaN | line-of-sight coordinates |
 | 9 | `ldsmall` at its case boundaries | continuity |
-| 10 | `transit.f90`'s `luna_inreach` | `luna`, bit for bit |
+| 10 | `transit.f90`'s `luna_inreach` | `luna`: identical but for an ulp or two at a few points (v1.8's warm-started Kepler) |
 | 11 | `ldplanet` (planet limb darkening), including within 1e-15 of each contact | numerical integral over the stellar radius |
 
 Files: `reference.py` (area reference and geometry port), `harness.py` (runs the drivers),
