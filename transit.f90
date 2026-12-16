@@ -294,7 +294,7 @@ SUBROUTINE transit(Rin,nz,ressy,show,globalflag,&
  ! 4.1 Main call to LUNA
  ! ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
 
- call luna(t_big,Pdays,0.0D0,p,aR,e,wrad,bp,&
+ call luna_inreach(t_big,Pdays,0.0D0,p,aR,e,wrad,bp,&
       Ps,phi_s,s,as,es,ws,is,Os,Msp,&
       u1,u2,fpri,reverse,&
       k_max,0,0,1,mulimb0)
@@ -472,6 +472,103 @@ SUBROUTINE transit(Rin,nz,ressy,show,globalflag,&
  ! - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 END SUBROUTINE transit
+!=======================================================================
+
+!=======================================================================
+SUBROUTINE luna_inreach(t,Pb,T_b,p,ab,eb,wb,bb,Ps,phi_s,s,as,es,ws,is,Os,Msp,&
+                        u1,u2,fplan,reverse,nz,show,animate,limb,ItotL)
+! A drop-in replacement for luna, with the same arguments and, point for
+! point, the same output: luna is called only on the time stamps from which
+! the planet or the moon may reach the star (inreach), and every other
+! point is set to exactly 1, the value luna itself returns there.
+
+ implicit none
+ INTEGER, INTENT(IN) :: nz, show, animate, limb
+ REAL(8), INTENT(IN) :: Pb, T_b, p, ab, eb, wb, bb
+ REAL(8), INTENT(IN) :: Ps, phi_s, s, as, es, ws, is, Os, Msp
+ REAL(8), INTENT(IN) :: u1, u2, fplan
+ LOGICAL, INTENT(IN) :: reverse
+ REAL(8), DIMENSION(nz), INTENT(IN) :: t
+ REAL(8), DIMENSION(nz), INTENT(OUT) :: ItotL
+ LOGICAL, DIMENSION(nz) :: keep
+ REAL(8), DIMENSION(nz) :: t_in, F_in
+ INTEGER :: n_in, show_, animate_, limb_
+
+ show_ = show; animate_ = animate; limb_ = limb
+ call inreach(t,nz,Pb,T_b,ab,eb,wb,bb,fplan,p,s,as,es,Msp,keep)
+ n_in = COUNT(keep)
+ ItotL(:) = 1.0D0
+ IF( n_in .GT. 0 ) THEN
+   t_in(1:n_in) = PACK(t,keep)
+   call luna(t_in(1:n_in),Pb,T_b,p,ab,eb,wb,bb,Ps,phi_s,s,as,es,ws,is,Os,Msp,&
+             u1,u2,fplan,reverse,n_in,show_,animate_,limb_,F_in(1:n_in))
+   ItotL(:) = UNPACK(F_in(1:n_in),keep,ItotL)
+ END IF
+
+END SUBROUTINE luna_inreach
+!=======================================================================
+
+!=======================================================================
+SUBROUTINE inreach(t,n,Pb,T_b,ab,eb,wb,bb,fplan,p,s,as,es,Msp,keep)
+! Flags (keep = .TRUE.) the time stamps from which the planet or the moon may
+! occult the star; at every other one luna returns exactly 1. Arguments are
+! luna's. With u = f + wb, the barycentre's sky distance is at least
+! ab(1-eb)|cos u|, and the planet and moon lie within as(1+es)*max(Msp,1) of
+! it, so beyond |cos u| = c both are off the star's disc. That leaves an arc
+! of u about pi/2 (transit) and one about 3pi/2, where both bodies are behind
+! the star (luna's front/back test, v1.6+) whenever ab(1-eb) sin(ib) cos(du)
+! exceeds that reach in depth. The arcs map exactly to mean anomaly; the test
+! is then one reduction per time stamp. Anything the bound cannot settle
+! (close-in orbits, invalid inputs) is kept.
+
+ implicit none
+ INTEGER, INTENT(IN) :: n
+ REAL(8), DIMENSION(n), INTENT(IN) :: t
+ REAL(8), INTENT(IN) :: Pb, T_b, ab, eb, wb, bb, fplan, p, s, as, es, Msp
+ LOGICAL, DIMENSION(n), INTENT(OUT) :: keep
+ INTEGER :: i
+ REAL(8) :: A, R, rmin, c, du, cosib, sinib, M_ref, Mt, lo1, len1, lo2, len2
+ LOGICAL :: behind
+ REAL(8), PARAMETER :: pi = 3.14159265358979323846D0
+ REAL(8), PARAMETER :: twopi = 6.283185307179586D0
+ REAL(8), PARAMETER :: halfpi = 1.5707963267948966D0
+ REAL(8), PARAMETER :: margin = 1.0D-6     ! [rad] in u, against rounding
+
+ keep(:) = .TRUE.
+ IF( eb .LT. 0.0D0 .OR. eb .GE. 1.0D0 .OR. es .LT. 0.0D0 .OR. es .GE. 1.0D0 ) RETURN
+ A = as*(1.0D0 + es)                              ! moon's largest offset
+ R = 1.0D0 + MAX(p + Msp*A, s + A)                ! reach from the barycentre
+ rmin = ab*(1.0D0 - eb)
+ c = R/rmin
+ cosib = bb/( ab*(1.0D0 - eb**2)/(1.0D0 + eb*DSIN(wb)) )
+ IF( c .GE. 0.9D0 .OR. DABS(cosib) .GT. 1.0D0 ) RETURN
+ sinib = DSQRT(1.0D0 - cosib**2)
+ du = DASIN(c) + margin
+ behind = rmin*sinib*DCOS(du) .GT. A*MAX(1.0D0,Msp)*(1.0D0 + margin)
+
+ ! arcs in mean anomaly: start lo, length len (both in [0, 2pi))
+ lo1 = Mof(halfpi - du - wb)
+ len1 = MODULO(Mof(halfpi + du - wb) - lo1, twopi)
+ lo2 = Mof(halfpi + pi - du - wb)
+ len2 = MODULO(Mof(halfpi + pi + du - wb) - lo2, twopi)
+ M_ref = Mof(fplan)
+ DO i=1,n
+   Mt = twopi*(t(i) - T_b)/Pb + M_ref
+   keep(i) = MODULO(Mt - lo1, twopi) .LE. len1
+   IF( .NOT. behind ) keep(i) = keep(i) .OR. MODULO(Mt - lo2, twopi) .LE. len2
+ END DO
+
+ CONTAINS
+
+   REAL(8) FUNCTION Mof(f)
+   ! mean anomaly at true anomaly f, in [0, 2pi)
+   REAL(8), INTENT(IN) :: f
+   REAL(8) :: E
+   E = 2.0D0*DATAN2(DSQRT(1.0D0-eb)*DSIN(0.5D0*f), DSQRT(1.0D0+eb)*DCOS(0.5D0*f))
+   Mof = MODULO(E - eb*DSIN(E), twopi)
+   END FUNCTION Mof
+
+END SUBROUTINE inreach
 !=======================================================================
 
 !=======================================================================
