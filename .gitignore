@@ -7,3 +7,5 @@ SEC_fold.jam
 PRI_fold.jam
 luna.log
 .DS_Store
+tests/build/
+__pycache__/

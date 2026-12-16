@@ -40,6 +40,12 @@ radians: 0 is coplanar prograde, π/2 polar, π coplanar retrograde (v1.4 used �
 fit, draw cos(is) uniformly on [-1, 1]. The moon's node `Os` is measured from the planet's
 periapsis (only `wb + Os` enters the equations).
 
+## Tests
+
+`tests/run_tests.sh` builds small drivers against `luna.f90` and `transit.f90` and checks them
+against independent references (a numerical area integral, a numpy port of the geometry, exact
+uniform-source fluxes); see `tests/README.md`. It needs gfortran and python3 with numpy.
+
 ## License
 
 MIT; see `LICENSE`. The MIT license covers the LUNA code only. `mandel.f` contains the
